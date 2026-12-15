@@ -55,7 +55,7 @@
     );
     return crypto.subtle.deriveKey(
       { name: 'PBKDF2', salt: b64ToBytes(cfg.salt), iterations: cfg.iterations, hash: 'SHA-256' },
-      base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
+      base, { name: 'AES-GCM', length: 256 }, false, ['decrypt', 'encrypt']
     );
   }
   async function decryptBytes(buffer, key) {
