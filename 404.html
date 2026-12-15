@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#f6f1e7">
+<meta name="robots" content="noindex,nofollow">
+<title>美好 · 回忆录</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f6f1e7'/%3E%3Ccircle cx='32' cy='32' r='14' fill='none' stroke='%23b08a4a' stroke-width='2.4'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%23b08a4a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ===== 登录 ===== -->
+<div class="gate" id="gate">
+  <div class="gate-visual">
+    <div class="gate-visual-img" id="gateImg"></div>
+    <div class="gate-visual-veil"></div>
+    <div class="gate-visual-brand">
+      <div class="brand-mark">美 好</div>
+      <div class="brand-sub">A MEMORY BOOK</div>
+      <div class="brand-line"></div>
+      <p>把散落的日子，收进一册相簿。</p>
+    </div>
+  </div>
+  <div class="gate-form-wrap">
+    <form class="gate-form" id="loginForm" novalidate>
+      <div class="gate-eyebrow">欢迎回来</div>
+      <h1 class="gate-title">登录回忆录</h1>
+      <p class="gate-desc">输入邮箱继续，首次使用将以此邮箱创建本地账户。</p>
+
+      <div class="gate-saved hidden" id="gateSaved">
+        <div class="gate-saved-title">此设备登录过的账号</div>
+        <div class="gate-saved-list" id="savedAccounts"></div>
+        <div class="gate-divider"><span>或使用其他邮箱登录</span></div>
+      </div>
+
+      <label class="field">
+        <span class="field-label">邮箱</span>
+        <input type="email" id="email" name="email" autocomplete="username" placeholder="name@example.com" required>
+      </label>
+
+      <label class="field">
+        <span class="field-label">密码</span>
+        <input type="password" id="password" name="password" autocomplete="current-password" placeholder="至少 6 位字符" required>
+      </label>
+
+      <label class="field hidden" id="confirmField">
+        <span class="field-label">确认密码</span>
+        <input type="password" id="password2" name="password2" autocomplete="new-password" placeholder="再输入一次密码">
+      </label>
+
+      <p class="form-msg" id="formMsg" role="alert"></p>
+
+      <button class="btn-primary" type="submit" id="loginBtn">进入回忆录</button>
+
+      <div class="gate-foot">
+        <span>本地登录 · 账户与照片仅保存在此设备</span>
+        <a href="#" id="resetLocal" class="link-quiet">重置本地账户</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== 主站 ===== -->
+<div class="app" id="app" aria-hidden="true">
+
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-dot"></span>
+        <span class="brand-cn">美好</span>
+        <span class="brand-en">MEMORY BOOK</span>
+      </a>
+      <nav class="nav" id="nav">
+        <div class="nav-years" id="navYears"></div>
+        <a class="nav-link" href="#intro">卷首</a>
+        <button class="nav-btn" id="btnManage" type="button">管理照片</button>
+      </nav>
+      <div class="account" id="account">
+        <button class="account-chip" id="accountChip" type="button">
+          <span class="account-avatar" id="accountAvatar"></span>
+          <span class="account-email" id="accountEmail"></span>
+          <svg viewBox="0 0 24 24" width="12" height="12"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="account-menu" id="accountMenu">
+          <div class="account-menu-head">
+            <div class="account-menu-label">已登录</div>
+            <div class="account-menu-email" id="accountMenuEmail"></div>
+          </div>
+          <button class="menu-item" id="btnLogout" type="button">退出登录</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero" id="top">
+    <div class="hero-slides" id="heroSlides"></div>
+    <div class="hero-veil"></div>
+    <div class="hero-content">
+      <div class="hero-eyebrow">2023 — 2026 · 拾光纪念册</div>
+      <h1 class="hero-title">美好</h1>
+      <div class="hero-sub">那些被认真收藏的瞬间</div>
+      <div class="hero-meta" id="heroMeta"></div>
+    </div>
+    <a class="hero-scroll" href="#intro" aria-label="向下翻阅">
+      <span>向下翻阅</span>
+      <i></i>
+    </a>
+  </section>
+
+  <!-- 卷首 -->
+  <section class="intro" id="intro">
+    <div class="intro-inner reveal">
+      <div class="intro-mark">卷 首</div>
+      <p class="intro-quote">时间会把日子揉成碎片，<br>照片把它们重新拼好。</p>
+      <div class="intro-stats" id="introStats"></div>
+    </div>
+  </section>
+
+  <!-- 年份导航 -->
+  <nav class="year-nav" id="yearNav" aria-label="年份导航"></nav>
+
+  <!-- 时间轴 -->
+  <main class="timeline" id="timeline"></main>
+
+  <!-- 页脚 -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand">美好 · 回忆录</div>
+      <div class="footer-meta" id="footerMeta"></div>
+      <div class="footer-note">愿每一帧，都被温柔记住。</div>
+    </div>
+  </footer>
+
+  <!-- 管理条 -->
+  <div class="managebar" id="managebar">
+    <div class="managebar-inner">
+      <span class="managebar-dot"></span>
+      <span>管理模式</span>
+      <button class="mb-btn" id="btnAdd" type="button">
+        <svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        添加照片
+      </button>
+      <button class="mb-btn ghost" id="btnDone" type="button">完成</button>
+    </div>
+  </div>
+  <input type="file" id="fileInput" accept="image/*" multiple hidden>
+
+  <!-- 灯箱 -->
+  <div class="lightbox" id="lightbox" hidden>
+    <button class="lb-close" id="lbClose" type="button" aria-label="关闭">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+    <button class="lb-arrow lb-prev" id="lbPrev" type="button" aria-label="上一张">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="lb-stage" id="lbStage"></div>
+    <button class="lb-arrow lb-next" id="lbNext" type="button" aria-label="下一张">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="lb-caption">
+      <div class="lb-date" id="lbDate"></div>
+      <div class="lb-index" id="lbIndex"></div>
+    </div>
+  </div>
+
+  <!-- 确认框 -->
+  <div class="modal" id="confirmModal" hidden>
+    <div class="modal-card">
+      <div class="modal-title" id="confirmTitle">删除这张照片？</div>
+      <p class="modal-desc" id="confirmDesc">删除后不可恢复。</p>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="confirmCancel" type="button">取消</button>
+        <button class="btn-danger" id="confirmOk" type="button">删除</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<!-- ===== 访问口令：解锁加密相册 ===== -->
+<div class="unlock" id="unlock" hidden>
+  <form class="unlock-card" id="unlockForm" novalidate>
+    <div class="unlock-eyebrow">私人回忆录</div>
+    <h2 class="unlock-title">输入访问口令</h2>
+    <p class="unlock-desc">这本回忆录的照片已加密保存，输入访问口令即可解锁。</p>
+    <label class="field">
+      <span class="field-label">访问口令</span>
+      <input type="password" id="unlockPass" autocomplete="off" placeholder="请输入访问口令">
+    </label>
+    <p class="unlock-msg" id="unlockMsg" role="alert"></p>
+    <button type="submit" class="btn-primary" id="unlockBtn">解 锁</button>
+    <button type="button" class="link-quiet unlock-back" id="unlockBack">返回登录</button>
+  </form>
+</div>
+
+<script>window.MEMOIR_SECURE = true;</script>
+<script src="app.js"></script>
+</body>
+</html>
