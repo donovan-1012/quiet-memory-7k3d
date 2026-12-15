@@ -102,6 +102,8 @@
       p.then(function (u) { try { URL.revokeObjectURL(u); } catch (e) { /* ignore */ } }).catch(function () {});
     });
     secure.cache.clear();
+    online.enabled = false;
+    online.token = ''; online.owner = ''; online.repo = ''; online.branch = 'main';
   }
   function observeSecure(el, cb) {
     if (!('IntersectionObserver' in window)) { cb(); return; }
@@ -111,6 +113,134 @@
       });
     }, { rootMargin: '500px 0px' });
     io.observe(el);
+  }
+
+  /* ---------- 在线共享编辑：把增删写回 GitHub 仓库 ---------- */
+  const online = { enabled: false, token: '', owner: '', repo: '', branch: 'main', busy: false };
+
+  function bytesToBase64(u8) {
+    let s = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < u8.length; i += chunk) {
+      s += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+    }
+    return btoa(s);
+  }
+  function base64ToBytes(b64) {
+    const bin = atob(String(b64).replace(/\s+/g, ''));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function dataUrlToBytes(url) {
+    return base64ToBytes(String(url).slice(String(url).indexOf(',') + 1));
+  }
+  async function encryptBytes(plain, key) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, plain);
+    const out = new Uint8Array(12 + cipher.byteLength);
+    out.set(iv, 0);
+    out.set(new Uint8Array(cipher), 12);
+    return out;
+  }
+  async function ghApi(method, path, body) {
+    const res = await fetch('https://api.github.com' + path, {
+      method: method,
+      headers: {
+        'Authorization': 'Bearer ' + online.token,
+        'Accept': 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+        'X-GitHub-Api-Version': '2022-11-28'
+      },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const text = await res.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch (e) { data = {}; }
+    if (!res.ok) {
+      const err = new Error((data && data.message) || ('GitHub API ' + res.status));
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+  async function loadEditConfig() {
+    online.enabled = false;
+    online.token = ''; online.owner = ''; online.repo = ''; online.branch = 'main';
+    try {
+      const res = await fetch('edit.bin', { cache: 'no-store' });
+      if (!res.ok) return;
+      const buf = await res.arrayBuffer();
+      const plain = await decryptBytes(buf, secure.key);
+      const cfg = JSON.parse(new TextDecoder().decode(plain));
+      if (cfg && cfg.token && cfg.owner && cfg.repo) {
+        online.token = cfg.token;
+        online.owner = cfg.owner;
+        online.repo = cfg.repo;
+        online.branch = cfg.branch || 'main';
+        online.enabled = true;
+      }
+    } catch (e) { online.enabled = false; }
+  }
+  async function fetchLatestManifest(ref) {
+    const cur = await ghApi('GET', '/repos/' + online.owner + '/' + online.repo +
+      '/contents/data.bin?ref=' + encodeURIComponent(ref));
+    const bytes = base64ToBytes(cur.content);
+    const plain = await decryptBytes(bytes.buffer, secure.key);
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+  async function commitShared(changeFn, newFiles, removePaths) {
+    const o = online.owner, r = online.repo, br = online.branch || 'main';
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const ref = await ghApi('GET', '/repos/' + o + '/' + r + '/git/ref/heads/' + br);
+      const headSha = ref.object.sha;
+      const commit = await ghApi('GET', '/repos/' + o + '/' + r + '/git/commits/' + headSha);
+      const treeSha = commit.tree.sha;
+      const latest = await fetchLatestManifest(headSha);
+      const manifest = changeFn(latest);
+      manifest.total = manifest.photos.length;
+      const years = manifest.photos.map(function (p) { return Number(p.year) || 0; }).filter(Boolean);
+      if (years.length) {
+        manifest.yearMin = Math.min.apply(null, years);
+        manifest.yearMax = Math.max.apply(null, years);
+      }
+      const mBytes = await encryptBytes(new TextEncoder().encode(JSON.stringify(manifest)), secure.key);
+      const tree = [];
+      const dblob = await ghApi('POST', '/repos/' + o + '/' + r + '/git/blobs', {
+        content: bytesToBase64(mBytes), encoding: 'base64'
+      });
+      tree.push({ path: 'data.bin', mode: '100644', type: 'blob', sha: dblob.sha });
+      for (let k = 0; k < newFiles.length; k++) {
+        const f = newFiles[k];
+        const blob = await ghApi('POST', '/repos/' + o + '/' + r + '/git/blobs', {
+          content: bytesToBase64(f.bytes), encoding: 'base64'
+        });
+        tree.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
+      }
+      for (let k = 0; k < removePaths.length; k++) {
+        tree.push({ path: removePaths[k], mode: '100644', type: 'blob', sha: null });
+      }
+      const nt = await ghApi('POST', '/repos/' + o + '/' + r + '/git/trees', { base_tree: treeSha, tree: tree });
+      const nc = await ghApi('POST', '/repos/' + o + '/' + r + '/git/commits', {
+        message: 'Update memory album ' + new Date().toISOString(),
+        tree: nt.sha, parents: [headSha]
+      });
+      try {
+        await ghApi('PATCH', '/repos/' + o + '/' + r + '/git/refs/heads/' + br, { sha: nc.sha, force: false });
+        return manifest;
+      } catch (e) {
+        if (e.status === 422 || e.status === 409) {
+          await new Promise(function (res) { setTimeout(res, 700 + attempt * 800); });
+          continue;
+        }
+        throw e;
+      }
+    }
+    throw new Error('多人同时修改导致冲突，请稍后再试');
+  }
+  function updateOnlineNote() {
+    const note = $('#manageNote');
+    if (note) note.textContent = online.enabled ? '在线共享 · 修改对所有人生效' : '仅本机保存';
   }
 
   /* ---------- 本地存储：账户 ---------- */
@@ -224,7 +354,9 @@
 
   /* ---------- 数据合并 ---------- */
   function mergedItems() {
-    const base = DATA.photos.filter(function (p) { return !state.hidden.has(p.id); });
+    const base = online.enabled
+      ? DATA.photos.slice()
+      : DATA.photos.filter(function (p) { return !state.hidden.has(p.id); });
     const all = base.concat(state.custom);
     all.sort(function (a, b) {
       const da = a.date || '', db2 = b.date || '';
@@ -591,6 +723,38 @@
   }
 
   async function doDelete(it) {
+    if (online.enabled && !it.custom) {
+      if (online.busy) { toast('正在同步，请稍候'); return; }
+      online.busy = true;
+      const wasOpen = state.lbIndex >= 0;
+      try {
+        toast('正在同步到云端…');
+        const removePaths = [];
+        if (it.thumb) removePaths.push(it.thumb);
+        if (it.preview && it.preview !== it.thumb) removePaths.push(it.preview);
+        const manifest = await commitShared(function (latest) {
+          latest.photos = latest.photos.filter(function (p) { return p.id !== it.id; });
+          return latest;
+        }, [], removePaths);
+        DATA = manifest;
+        BUILTIN_IDS = new Set(DATA.photos.map(function (p) { return p.id; }));
+        [it.thumb, it.preview].forEach(function (p) {
+          if (p && secure.cache.has(p)) {
+            secure.cache.get(p).then(function (u) { try { URL.revokeObjectURL(u); } catch (e) { /* ignore */ } }).catch(function () {});
+            secure.cache.delete(p);
+          }
+        });
+        if (wasOpen) closeLightbox();
+        renderAll();
+        toast('已从云端删除，约 1 分钟后对所有人生效');
+      } catch (e) {
+        console.error(e);
+        toast('删除失败：' + (e.message || '请稍后再试'));
+      } finally {
+        online.busy = false;
+      }
+      return;
+    }
     if (it.custom) {
       if (state.storeMode === 'idb') {
         try { await idbDelete(it.id); } catch (e) { /* ignore */ }
@@ -636,6 +800,7 @@
   async function addFiles(fileList) {
     const files = Array.prototype.slice.call(fileList).filter(function (f) { return /^image\//.test(f.type); });
     if (!files.length) { toast('没有可添加的图片'); return; }
+    if (online.enabled) { return addFilesShared(files); }
     let added = 0;
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
@@ -675,6 +840,64 @@
     else toast('添加失败，请重试');
   }
 
+  async function addFilesShared(files) {
+    if (online.busy) { toast('正在同步，请稍候'); return; }
+    online.busy = true;
+    const createdUrls = [];
+    try {
+      const newFiles = [];
+      const newItems = [];
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        const loaded = await loadImage(f);
+        const img = loaded.img;
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        const thumbUrl = canvasToDataURL(img, 640, 0.78);
+        const previewUrl = canvasToDataURL(img, 1600, 0.85);
+        URL.revokeObjectURL(loaded.url);
+        const id = 'u_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) + i;
+        const dt = new Date(f.lastModified || Date.now());
+        const item = {
+          id: id, type: 'image', name: f.name, shared: true,
+          thumb: 'assets/thumbs/' + id + '.bin',
+          preview: 'assets/previews/' + id + '.bin',
+          w: w, h: h, ratio: w / h,
+          date: fmtDate(dt), year: dt.getFullYear(), month: dt.getMonth() + 1,
+          color: '#e9e2d5'
+        };
+        const thumbBytes = dataUrlToBytes(thumbUrl);
+        const previewBytes = dataUrlToBytes(previewUrl);
+        newFiles.push({ path: item.thumb, bytes: await encryptBytes(thumbBytes, secure.key) });
+        newFiles.push({ path: item.preview, bytes: await encryptBytes(previewBytes, secure.key) });
+        const tUrl = URL.createObjectURL(new Blob([thumbBytes], { type: 'image/jpeg' }));
+        const pUrl = URL.createObjectURL(new Blob([previewBytes], { type: 'image/jpeg' }));
+        createdUrls.push(tUrl, pUrl);
+        newItems.push({ item: item, thumbUrl: tUrl, previewUrl: pUrl });
+      }
+      if (!newItems.length) { toast('没有可添加的图片'); return; }
+      toast('正在保存到云端…');
+      const manifest = await commitShared(function (latest) {
+        latest.photos = latest.photos.concat(newItems.map(function (x) { return x.item; }));
+        return latest;
+      }, newFiles, []);
+      DATA = manifest;
+      BUILTIN_IDS = new Set(DATA.photos.map(function (p) { return p.id; }));
+      newItems.forEach(function (x) {
+        secure.cache.set(x.item.thumb, Promise.resolve(x.thumbUrl));
+        secure.cache.set(x.item.preview, Promise.resolve(x.previewUrl));
+      });
+      renderAll();
+      toast('已保存 ' + newItems.length + ' 张，约 1 分钟后对所有人生效');
+    } catch (e) {
+      console.error(e);
+      createdUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (err) { /* ignore */ } });
+      toast('保存失败：' + (e.message || '请稍后再试'));
+    } finally {
+      online.busy = false;
+    }
+  }
+
   /* ---------- 渲染全部 ---------- */
   function renderAll() {
     state.items = mergedItems();
@@ -705,7 +928,12 @@
     document.body.classList.toggle('manage', on);
     const btn = $('#btnManage');
     if (btn) btn.textContent = on ? '完成管理' : '管理照片';
-    if (on) toast('管理模式：点击照片右上角 × 删除，底部可添加照片');
+    updateOnlineNote();
+    if (on) {
+      toast(online.enabled
+        ? '管理模式：增删会同步到云端，对所有人生效'
+        : '管理模式：点击照片右上角 × 删除，底部可添加照片');
+    }
   }
 
   /* ---------- 登录 ---------- */
@@ -896,8 +1124,11 @@
           window.MEMOIR_DATA = data;
           BUILTIN_IDS = new Set(DATA.photos.map(function (p) { return p.id; }));
           secure.unlocked = true;
+          await loadEditConfig();
+          if (online.enabled) { state.hidden.clear(); state.custom = []; }
           hideUnlock();
           renderAll();
+          updateOnlineNote();
           window.scrollTo(0, 0);
         } catch (e) {
           msgEl.textContent = '访问口令不正确，请重试。';
