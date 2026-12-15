@@ -505,3 +505,6 @@ body.manage .managebar{transform:translate(-50%,0);opacity:1;pointer-events:auto
 .unlock-desc{font-size:12.5px;color:var(--muted);line-height:1.8;margin:0 0 26px;}
 .unlock-msg{min-height:18px;font-size:12.5px;color:#b04a3a;margin:0 0 12px;}
 .unlock-back{display:block;margin:16px auto 0;background:transparent;border:0;font-size:11.5px;}
+
+/* 管理模式里的共享状态提示 */
+.managebar-note{font-size:10.5px;letter-spacing:.08em;color:rgba(246,241,231,.62);}
